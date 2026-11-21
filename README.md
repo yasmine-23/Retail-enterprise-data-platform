@@ -1,6 +1,6 @@
 # Retail Enterprise Data Platform & Pipeline Orchestration
 
-**Status:** Planned
+**Status:** In progress
 
 This project designs a retail lakehouse that combines public sales and return
 transactions with a synthetic product catalog and sales targets. The pipeline
