@@ -12,6 +12,6 @@ recovery from a failed batch. A replay test will verify that rerunning a batch
 does not create duplicate records.
 
 **Stack:** Databricks Free Edition, PySpark, Delta Lake  
-**Data:** Online Retail II and synthetic reference data  
+**Data:** Online Retail II (https://huggingface.co/datasets/attik/Online-Retail-II-UCI)  and synthetic reference data  
 **Deliverables:** Pipeline code, architecture diagram, data quality tests,
 and a recovery runbook.
