@@ -1,4 +1,14 @@
 # Online Retail II Source Profiling
+## Reproduce the source profiling
+
+1. Download `online_retail_II.xlsx` from the
+   [UCI Online Retail II dataset page](https://archive.ics.uci.edu/dataset/502/online+retail+ii).
+2. Combine both worksheets into one UTF-8 CSV named `online_retail_II.csv`.
+   Write the header once and preserve all data rows.
+3. Upload the CSV to a Databricks volume you can access.
+4. Open `notebooks/01_source_profiling.ipynb` in Databricks and set
+   `csv_path` to the uploaded file's path.
+5. Run all cells. The expected row count is 1,067,371.
 
 ## Dataset scope and grain
 
