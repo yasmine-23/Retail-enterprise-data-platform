@@ -1,0 +1,15 @@
+# Local datasets and exports
+/data/raw/
+/data/processed/
+online_retail_II.csv
+
+# Jupyter and Python artifacts
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+
+# Local environments and credentials
+.venv/
+.env
+.env.*
+!.env.example
