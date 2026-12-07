@@ -1,0 +1,2 @@
+# Runtime: Databricks with PySpark and Delta Lake.
+# No additional Python packages are required for the pipeline.
