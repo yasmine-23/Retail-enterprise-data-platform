@@ -1,15 +1,13 @@
-# Retail Enterprise Data Platform & Pipeline Orchestration
+# Retail Enterprise Data Platform
 
-**Status:** In progress
+An end-to-end Databricks pipeline that transforms 1,067,371 retail invoice
+lines into 3,237 daily sales aggregates by country using PySpark and Delta Lake.
 
-This project designs a retail lakehouse that combines public sales and return
-transactions with a synthetic product catalog and sales targets. The pipeline
-will ingest raw data into Bronze, validate and standardize it in Silver, and
-publish sales and returns metrics in Gold.
-
-The project will demonstrate incremental loading, pipeline monitoring, and
-recovery from a failed batch. A replay test will verify that rerunning a batch
-does not create duplicate records.
+A Databricks job orchestrates Bronze ingestion, Silver validation and
+classification, and Gold aggregation. The full dataset was reloaded with
+identical Gold row counts and sales totals. A separate incremental test
+verified that replaying a batch did not increase the row count and that
+adding a new batch updated the downstream aggregates.
 
 **Stack:** Databricks Free Edition, PySpark, Delta Lake  
 **Data:** Online Retail II (https://huggingface.co/datasets/attik/Online-Retail-II-UCI)  and synthetic reference data  
