@@ -48,8 +48,6 @@ A Databricks job runs the three notebooks in sequence:
 | `needs_review` | anything else, including missing or unparseable values | 2,751 | no |
 | **Total** | | **1,067,371** | |
 
-<!-- The sale and cancellation counts are derived from the profiling counts in docs/source-profiling.md.
-     Confirm them with the classification counts of notebook 03 before publishing. -->
 
 The 2,751 `needs_review` lines are 2,745 lines with a positive quantity and a zero price,
 5 lines with a positive quantity and a negative price, and invoice `C496350`
