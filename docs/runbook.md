@@ -17,6 +17,9 @@ its error message are shown on the run page. Tasks after a failed task are skipp
 | `bronze_ingestion` | `Source: ... Bronze: ...` | the Delta write lost rows | Rerun the job and check the cluster logs |
 | `silver_transformation` | missing table or empty `bronze_table` | wrong job parameter | Pass the Bronze table name used by task 1 |
 | `silver_transformation` | `Silver classification changed the Bronze input row count.` | a rule produced no type for some rows | Compare the counts by `transaction_type` with the Bronze row count |
+| `silver_transformation` | `DataQualityError: [FAIL] ...` | the data broke a rule of `quality.py` (see the failed check in the task output) | Inspect the lines behind the failed check; fix the source file or, if the change is legitimate, adjust the rule and its test |
+| `silver_transformation` / `gold_sales_metrics` | `Cannot find src/retail_pipeline` | the notebook is not run from a Databricks Git folder | Point the job task to the notebook in the Git folder |
+| `gold_sales_metrics` | `DataQualityError: [FAIL] ...` | the Silver table breaks a Gold rule (duplicate date and country, negative amount, empty table) | Check the Silver table written by task 2 |
 | `gold_sales_metrics` | `The saved Gold test table differs from the computed metrics.` | the write was interrupted or the table was modified by another run | Rerun the job |
 
 ## 3. Why a rerun is safe

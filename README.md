@@ -104,6 +104,7 @@ notebooks/
   06_end_to_end_replay_test.ipynb replay test on Bronze batches, Silver and Gold recomputed
   07_new_batch_replay_test.ipynb  replay and new-batch test (batches A, B, C)
 src/retail_pipeline/transforms.py Silver and Gold rules as pure PySpark functions
+src/retail_pipeline/quality.py    data-quality checks on Silver and Gold
 tests/                           pytest unit tests
 docs/                            source profiling, runbook, job screenshot
 .github/workflows/ci.yml         lint and unit tests on every push and pull request
@@ -172,15 +173,36 @@ pytest
 ```
 
 They cover the classification rules (including the edge cases found in profiling),
-the Gold aggregates and the attribution of cancellations.
+the Gold aggregates, the attribution of cancellations and the data-quality checks.
 
 **Databricks tests.** After a successful job run, notebooks `05`, `06` and `07`
 check replays and new batches on dedicated test tables. Notebook `07` imports
 `src/retail_pipeline`, so open it from a Databricks Git folder cloned from this repository.
 
+## Data-quality checks
+
+Notebooks `03` and `04` import their rules from `src/retail_pipeline/transforms.py` and run
+the checks of `src/retail_pipeline/quality.py` **before** writing a table. A failed `error`
+check stops the task, so a bad Silver or Gold table is never saved.
+
+| Table | Check | Severity |
+|---|---|---|
+| Silver | every Bronze row is kept | error |
+| Silver | no non-empty quantity, price or date fails conversion | error |
+| Silver | every line has a known `transaction_type` | error |
+| Silver | sales and cancellations have a country | error |
+| Silver | sales and cancellations fall between 2009-01-01 and tomorrow | error |
+| Silver | `needs_review` lines are at most 1% of the rows | warning |
+| Gold | not empty, one row per date and country, no null key | error |
+| Gold | gross, cancellation and units are never negative | error |
+| Gold | net sales equal gross sales minus cancellations | error |
+
+A day with only cancellations has a negative net sales value; this is valid and is not flagged.
+Missing `customer_id` is not checked: many lines of this dataset have none, and they are real sales.
+
 ## Limitations
 
-- Notebooks `03` and `04` contain their own copy of the Silver and Gold rules. The tested reference implementation is `src/retail_pipeline/transforms.py`. Having the notebooks import it requires a Databricks Git folder.
+- Notebooks `03`, `04` and `07` import `src/retail_pipeline`, so they must be run from a Databricks Git folder cloned from this repository (notebooks imported as single files cannot find the module).
 - Tables are named `*_job_test` in `workspace.default`. There is no scheduling, alerting or access control (Free Edition, serverless compute).
 - The job processes one CSV file per run and does not read a stream.
 
