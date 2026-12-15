@@ -1,95 +1,191 @@
-# Retail Enterprise Data Platform
+# Retail Lakehouse Pipeline on Databricks
 
-An end-to-end Databricks pipeline that transforms 1,067,371 retail invoice
-lines into 3,237 daily sales aggregates by country using PySpark and Delta Lake.
+![CI](https://github.com/yasmine-23/Retail-enterprise-data-platform/actions/workflows/ci.yml/badge.svg)
 
-A Databricks job orchestrates Bronze ingestion, Silver validation and
-classification, and Gold aggregation. The full dataset was reloaded with
-identical Gold row counts and sales totals. A separate incremental test
-verified that replaying a batch did not increase the row count and that
-adding a new batch updated the downstream aggregates.
+A Databricks job turns 1,067,371 Online Retail II invoice lines into 3,237 daily
+sales aggregates by country, using PySpark and Delta Lake in a Bronze, Silver and
+Gold layout. The three job tasks ran in 18 s, 15 s and 20 s on Databricks
+serverless (Free Edition).
 
-**Stack:** Databricks Free Edition, PySpark, Delta Lake  
-**Data:** Online Retail II (https://huggingface.co/datasets/attik/Online-Retail-II-UCI)  and synthetic reference data  
-**Deliverables:** Pipeline code, architecture diagram, data quality tests,
-and a recovery runbook.
-daily_country_rows	gross_sales	cancellation_amount	net_sales
-3237	20972594.5680	1527041.4300	19445553.1380
+| Output | Value |
+|---|---:|
+| Source invoice lines | 1,067,371 |
+| Distinct invoice numbers | 53,628 |
+| Gold rows (invoice date × country) | 3,237 |
+| Gross sales | 20,972,594.5680 |
+| Cancellation amount | 1,527,041.4300 |
+| Net sales | 19,445,553.1380 |
+
+Amounts are in the currency of the source file and are not converted.
+
+**Stack:** Databricks Free Edition, PySpark, Delta Lake, pytest, GitHub Actions  
+**Data:** [Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (UCI Machine Learning Repository)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CSV["online_retail_II.csv<br/>1,067,371 rows"] --> B["Bronze<br/>raw strings + source_file,<br/>batch_id, ingested_at"]
+    B --> S["Silver<br/>typed columns +<br/>transaction_type"]
+    S --> G["Gold<br/>daily sales by country"]
+```
+
+- **Bronze** keeps every source row and adds the file name, the batch ID and the ingestion time. Only the `Customer ID` column is renamed `customer_id`.
+- **Silver** converts quantity, price and invoice date to typed columns and classifies each line. No row is dropped.
+- **Gold** aggregates `sale` and `cancellation` lines by invoice date and country.
+
+A Databricks job runs the three notebooks in sequence:
+
+![Successful Databricks job run showing Bronze, Silver, and Gold tasks](docs/images/databricks-job-success.webp)
+
+## Transaction classification
+
+| Type | Rule | Rows | In Gold |
+|---|---|---:|---|
+| `sale` | no `C` prefix, quantity > 0, price > 0 | 1,041,670 | yes |
+| `cancellation` | `C` prefix, quantity < 0, price > 0 | 19,493 | yes, as a positive amount subtracted from gross sales |
+| `zero_price_negative_movement` | no `C` prefix, quantity < 0, price = 0 | 3,457 | no |
+| `needs_review` | anything else, including missing or unparseable values | 2,751 | no |
+| **Total** | | **1,067,371** | |
+
+<!-- The sale and cancellation counts are derived from the profiling counts in docs/source-profiling.md.
+     Confirm them with the classification counts of notebook 03 before publishing. -->
+
+The 2,751 `needs_review` lines are 2,745 lines with a positive quantity and a zero price,
+5 lines with a positive quantity and a negative price, and invoice `C496350`
+(a `C` prefix with a positive quantity). Profiling details are in
+[`docs/source-profiling.md`](docs/source-profiling.md).
+
+## Metric definitions
+
+| Metric | Definition |
+|---|---|
+| `gross_sales` | sum of quantity × unit price over `sale` lines |
+| `cancellation_amount` | sum of −(quantity × unit price) over `cancellation` lines, a positive value |
+| `net_sales` | `gross_sales` − `cancellation_amount` |
+| `units_sold` | sum of quantity over `sale` lines |
+
+- A cancellation is attributed to the date of its own line, not to the date of the original sale, so `net_sales` can be negative on a given day.
+- 6,208 lines (3,457 zero-price negative movements and 2,751 lines to review) are not in Gold.
+- Lines without a customer ID (22.77% of the rows) stay in the sales by date and country. They would be handled separately in customer-level metrics.
+
+## Reruns and incremental loading
+
+**The job is a full load.** Each run replaces the Bronze, Silver and Gold tables
+(`CREATE OR REPLACE TABLE`). Rerunning it with the same CSV gave the same Gold row
+count and identical gross sales, cancellation amounts and net sales.
+
+**Incremental loading is tested separately**, in dedicated test tables, with a Delta
+`MERGE` that inserts a batch only when its `batch_id` is absent from the target.
+Three daily batches are built from Bronze: A (2009-12-01), B (2009-12-02) and C (2009-12-03).
+
+| Step | Rows in the test table | Gold rows |
+|---|---:|---:|
+| After batch A | 3,223 | |
+| After batch B | 6,500 | 15 |
+| After replaying batch B | 6,500 | 15, unchanged |
+| After batch C | 9,502 | 21 (8 + 7 + 6 per day) |
+| After replaying batch C | 9,502 | 21, unchanged |
+
+Before and after each replay, Silver and Gold are recomputed from the test table and compared row by row.
+
+**Limits.**
+- Idempotence is per `batch_id`. The same rows sent again under a new batch ID are inserted again (notebook 07 shows it).
+- Corrected rows sent under an existing batch ID are ignored.
+- The source has no unique line identifier (an invoice has several lines), so no row-level deduplication is attempted.
+
+## Repository layout
+
+```
+notebooks/
+  01_source_profiling.ipynb      profile the raw CSV
+  02_bronze_ingestion.ipynb      job task 1
+  03_silver_transformation.ipynb job task 2
+  04_gold_sales_metrics.ipynb    job task 3
+  05_batch_replay_test.ipynb     replay test on Silver batches
+  06_end_to_end_replay_test.ipynb replay test on Bronze batches, Silver and Gold recomputed
+  07_new_batch_replay_test.ipynb  replay and new-batch test (batches A, B, C)
+src/retail_pipeline/transforms.py Silver and Gold rules as pure PySpark functions
+tests/                           pytest unit tests
+docs/                            source profiling, runbook, job screenshot
+.github/workflows/ci.yml         lint and unit tests on every push and pull request
+```
 
 ## Quickstart
 
 ### 1. Prepare the input data
 
 Download the [Online Retail II dataset](https://archive.ics.uci.edu/dataset/502/online+retail+ii)
-from the UCI Machine Learning Repository. Combine the two worksheets into a
-single CSV named `online_retail_II.csv`. Keep the original column names and
-include the header only once. The combined CSV should contain 1,067,371
-data rows, excluding the header.
+from the UCI Machine Learning Repository and check its page for the licence and
+citation requirements. Combine the two worksheets into a single CSV named
+`online_retail_II.csv`. Keep the original column names and write the header once.
+The combined CSV should contain 1,067,371 data rows, excluding the header.
 
-Upload the CSV to a location your Databricks job can read and copy its
-absolute path. The path is supplied as a job parameter.
+Upload the CSV to a location your Databricks job can read and copy its absolute path.
 
 ### 2. Import the notebooks
 
-Import these notebooks into your Databricks workspace:
-
-- [`02_bronze_ingestion.ipynb`](notebooks/02_bronze_ingestion.ipynb)
-- [`03_silver_transformation.ipynb`](notebooks/03_silver_transformation.ipynb)
-- [`04_gold_sales_metrics.ipynb`](notebooks/04_gold_sales_metrics.ipynb)
-
-This project uses Databricks, PySpark, and Delta Lake. The three notebooks
-do not require any additional Python packages. The current notebooks use
-dedicated test tables in `workspace.default`. Make sure the job can create
-and replace tables in that schema. If your workspace uses another catalog
-or schema, update the table names in both the notebooks and the job settings.
+Import notebooks `02`, `03` and `04` into your Databricks workspace. They do not
+need any additional Python package. The default table names are in
+`workspace.default` and end with `_job_test`; pass other names as job parameters
+if your workspace uses another catalog or schema.
 
 ### 3. Configure the Databricks job
 
-Create a job with three notebook tasks. Set each dependency as shown below.
+Create a job with three notebook tasks:
 
 | Task | Notebook | Depends on |
 |---|---|---|
-| `bronze_ingestion` | `02_bronze_ingestion` | — |
+| `bronze_ingestion` | `02_bronze_ingestion` | none |
 | `silver_transformation` | `03_silver_transformation` | `bronze_ingestion` |
 | `gold_sales_metrics` | `04_gold_sales_metrics` | `silver_transformation` |
 
-Add these parameters at the job level:
+Job-level parameters:
 
 | Parameter | Value |
 |---|---|
-| `csv_path` | The absolute path to your uploaded `online_retail_II.csv` |
+| `csv_path` | absolute path of the uploaded `online_retail_II.csv` |
 | `batch_id` | `online_retail_ii_full_001` |
 | `bronze_table` | `workspace.default.bronze_retail_invoice_lines_job_test` |
 | `silver_table` | `workspace.default.silver_retail_invoice_lines_job_test` |
-
-The Gold notebook writes to
-`workspace.default.gold_daily_sales_by_country_job_test`.
+| `gold_table` (optional) | defaults to `workspace.default.gold_daily_sales_by_country_job_test` |
+| `expected_rows` (optional) | `1067371` to fail the job if the file has another row count |
 
 ### 4. Run and verify
 
-Select **Run now**. Open the run details and confirm that all three tasks
-show **Succeeded**.
+Select **Run now** and confirm that the three tasks show **Succeeded**.
 
 | Layer | Expected output |
 |---|---|
 | Bronze | 1,067,371 source rows |
 | Silver | 1,067,371 typed and classified invoice lines |
-| Gold | 3,237 sales aggregates, one row per invoice date and country |
+| Gold | 3,237 rows, one per invoice date and country |
 
-Rerun the job with the same CSV and compare the Gold row count, gross sales,
-cancellation amounts, and net sales using the final SQL cell in the Gold
-notebook. The full-load job replaces its dedicated test tables on each run.
-The separate incremental replay tests are in
-[`05_batch_replay_test.ipynb`](notebooks/05_batch_replay_test.ipynb) and
-[`06_end_to_end_replay_test.ipynb`](notebooks/06_end_to_end_replay_test.ipynb).
+Rerun the job with the same CSV and compare the Gold row count and totals with the
+final SQL cell of notebook 04.
 
-## Pipeline validation
+## Tests
 
-- A Databricks job runs Bronze ingestion, Silver transformation, and Gold aggregation in sequence.
-- The full Online Retail II CSV produced 1,067,371 rows in both Bronze and Silver, and 3,237 daily sales aggregates by country in Gold.
-- Rerunning the job with the same CSV produced the same Gold row count and identical totals for gross sales, cancellation amounts, and net sales.
-- In a separate incremental ingestion test, replaying batch B kept the row count at 6,500. Adding batch C brought the total to 9,502 invoice lines and 21 daily country aggregates.
+**Unit tests** run locally and in GitHub Actions, with no Databricks workspace. They need Java 17 or later for PySpark.
 
-### Successful Databricks job run
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
 
-![Successful Databricks job run showing Bronze, Silver, and Gold tasks](docs/images/databricks-job-success.webp)
+They cover the classification rules (including the edge cases found in profiling),
+the Gold aggregates and the attribution of cancellations.
+
+**Databricks tests.** After a successful job run, notebooks `05`, `06` and `07`
+check replays and new batches on dedicated test tables. Notebook `07` imports
+`src/retail_pipeline`, so open it from a Databricks Git folder cloned from this repository.
+
+## Limitations
+
+- Notebooks `03` and `04` contain their own copy of the Silver and Gold rules. The tested reference implementation is `src/retail_pipeline/transforms.py`. Having the notebooks import it requires a Databricks Git folder.
+- Tables are named `*_job_test` in `workspace.default`. There is no scheduling, alerting or access control (Free Edition, serverless compute).
+- The job processes one CSV file per run and does not read a stream.
+
+## Recovery
+
+See [`docs/runbook.md`](docs/runbook.md).
