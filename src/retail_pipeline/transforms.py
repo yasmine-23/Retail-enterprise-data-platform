@@ -64,10 +64,14 @@ def classify_transactions(df: DataFrame) -> DataFrame:
     )
 
 
+def standardize_columns(bronze: DataFrame) -> DataFrame:
+    """Rename the source column `Customer ID` to `customer_id` (no other change)."""
+    return bronze.withColumnRenamed("Customer ID", "customer_id")
+
+
 def build_silver(bronze: DataFrame) -> DataFrame:
     """Bronze rows -> Silver rows: same row count, typed columns, transaction type."""
-    renamed = bronze.withColumnRenamed("Customer ID", "customer_id")
-    return classify_transactions(parse_invoice_lines(renamed))
+    return classify_transactions(parse_invoice_lines(standardize_columns(bronze)))
 
 
 def daily_sales_by_country(silver: DataFrame) -> DataFrame:
