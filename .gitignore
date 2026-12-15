@@ -8,6 +8,15 @@ online_retail_II.csv
 __pycache__/
 *.pyc
 
+# Test and lint caches
+.pytest_cache/
+.ruff_cache/
+
+# Local Spark files
+spark-warehouse/
+metastore_db/
+derby.log
+
 # Local environments and credentials
 .venv/
 .env

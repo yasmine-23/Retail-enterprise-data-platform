@@ -1,0 +1,4 @@
+# Local development and CI only. Databricks provides PySpark and Delta Lake at runtime.
+pyspark>=4.0,<5
+pytest>=8.0
+ruff>=0.6
